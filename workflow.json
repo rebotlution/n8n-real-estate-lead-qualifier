@@ -1,0 +1,392 @@
+{
+  "name": "Real estate lead qualifier",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Setup\n1. Create IMAP, OpenRouter, Google Sheets and Slack credentials.\n2. Point the IMAP trigger at the mailbox that receives portal leads.\n3. Replace YOUR_SHEET_ID and YOUR_CHANNEL_ID.\n4. Set the model in both chat model nodes.",
+        "height": 200,
+        "width": 340
+      },
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "Note - Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-520, -140]
+    },
+    {
+      "parameters": {
+        "content": "## Qualification\nThe prompt and the output fields are defined in the node 'Qualify Lead'. Edit the system prompt template to change the scoring rules.",
+        "height": 160,
+        "width": 340
+      },
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "Note - Qualification",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [200, -200]
+    },
+    {
+      "parameters": {
+        "content": "## Alert threshold\nThe node 'Score At Least Threshold' compares the score with 70. Change the number there to alert on more or fewer leads.",
+        "height": 160,
+        "width": 340
+      },
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "name": "Note - Threshold",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [940, -200]
+    },
+    {
+      "parameters": {
+        "postProcessAction": "read",
+        "format": "simple",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000011",
+      "name": "Portal Lead Email Trigger",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [-300, 100],
+      "credentials": {
+        "imap": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "IMAP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "text": "=Subject: {{ $json.subject }}\nFrom: {{ $json.from }}\n\n{{ $json.textPlain || $json.textHtml }}",
+        "schemaType": "fromAttributes",
+        "attributes": {
+          "attributes": [
+            {
+              "name": "name",
+              "type": "string",
+              "description": "Full name of the person who sent the enquiry"
+            },
+            {
+              "name": "phone",
+              "type": "string",
+              "description": "Phone number as written in the email. Empty string if absent"
+            },
+            {
+              "name": "email",
+              "type": "string",
+              "description": "Email address of the person who sent the enquiry. Not the portal address"
+            },
+            {
+              "name": "property_reference",
+              "type": "string",
+              "description": "Listing or property reference code. Empty string if absent"
+            },
+            {
+              "name": "message",
+              "type": "string",
+              "description": "The message written by the lead, without portal boilerplate"
+            },
+            {
+              "name": "portal",
+              "type": "string",
+              "description": "Portal the enquiry came from: Idealista, Fotocasa, Habitaclia or Other"
+            }
+          ]
+        },
+        "options": {
+          "systemPromptTemplate": "You extract contact data from enquiry emails sent by real estate portals. Return only what is in the email. Use an empty string when a field is missing. Do not guess."
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000012",
+      "name": "Extract Lead Fields",
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [-60, 100]
+    },
+    {
+      "parameters": {
+        "model": "YOUR_MODEL_ID",
+        "options": {
+          "temperature": 0
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000013",
+      "name": "Chat Model - Extraction",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [-60, 320],
+      "credentials": {
+        "openRouterApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "text": "=Portal: {{ $json.output.portal }}\nProperty reference: {{ $json.output.property_reference }}\nLead message:\n{{ $json.output.message }}",
+        "schemaType": "fromAttributes",
+        "attributes": {
+          "attributes": [
+            {
+              "name": "intent",
+              "type": "string",
+              "description": "One of: buy, rent, sell, other"
+            },
+            {
+              "name": "budget",
+              "type": "string",
+              "description": "Budget or price range if the lead mentions one. Empty string otherwise"
+            },
+            {
+              "name": "urgency",
+              "type": "string",
+              "description": "One of: high, medium, low"
+            },
+            {
+              "name": "score",
+              "type": "number",
+              "description": "Integer from 0 to 100. Higher means the lead is more likely to convert soon"
+            },
+            {
+              "name": "summary",
+              "type": "string",
+              "description": "One or two sentences for the sales team"
+            }
+          ]
+        },
+        "options": {
+          "systemPromptTemplate": "You qualify leads for a real estate agency. Read the enquiry and classify it.\n\nScoring guide:\n- 80 to 100: asks for a visit or call, gives phone and timing, clear budget.\n- 50 to 79: specific questions about the property, no timing.\n- 20 to 49: generic request or information only.\n- 0 to 19: spam, empty message or unrelated.\n\nIntent is buy, rent, sell or other. Urgency is high, medium or low. Do not invent a budget."
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000014",
+      "name": "Qualify Lead",
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [200, 100]
+    },
+    {
+      "parameters": {
+        "model": "YOUR_MODEL_ID",
+        "options": {
+          "temperature": 0
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000015",
+      "name": "Chat Model - Qualification",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [200, 320],
+      "credentials": {
+        "openRouterApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1000000-0000-4000-8000-000000000001",
+              "name": "received_at",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "b1000000-0000-4000-8000-000000000002",
+              "name": "portal",
+              "value": "={{ $('Extract Lead Fields').item.json.output.portal }}",
+              "type": "string"
+            },
+            {
+              "id": "b1000000-0000-4000-8000-000000000003",
+              "name": "name",
+              "value": "={{ $('Extract Lead Fields').item.json.output.name }}",
+              "type": "string"
+            },
+            {
+              "id": "b1000000-0000-4000-8000-000000000004",
+              "name": "phone",
+              "value": "={{ $('Extract Lead Fields').item.json.output.phone }}",
+              "type": "string"
+            },
+            {
+              "id": "b1000000-0000-4000-8000-000000000005",
+              "name": "email",
+              "value": "={{ $('Extract Lead Fields').item.json.output.email }}",
+              "type": "string"
+            },
+            {
+              "id": "b1000000-0000-4000-8000-000000000006",
+              "name": "property_reference",
+              "value": "={{ $('Extract Lead Fields').item.json.output.property_reference }}",
+              "type": "string"
+            },
+            {
+              "id": "b1000000-0000-4000-8000-000000000007",
+              "name": "message",
+              "value": "={{ $('Extract Lead Fields').item.json.output.message }}",
+              "type": "string"
+            },
+            {
+              "id": "b1000000-0000-4000-8000-000000000008",
+              "name": "intent",
+              "value": "={{ $json.output.intent }}",
+              "type": "string"
+            },
+            {
+              "id": "b1000000-0000-4000-8000-000000000009",
+              "name": "budget",
+              "value": "={{ $json.output.budget }}",
+              "type": "string"
+            },
+            {
+              "id": "b1000000-0000-4000-8000-000000000010",
+              "name": "urgency",
+              "value": "={{ $json.output.urgency }}",
+              "type": "string"
+            },
+            {
+              "id": "b1000000-0000-4000-8000-000000000011",
+              "name": "score",
+              "value": "={{ $json.output.score }}",
+              "type": "number"
+            },
+            {
+              "id": "b1000000-0000-4000-8000-000000000012",
+              "name": "summary",
+              "value": "={{ $json.output.summary }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000016",
+      "name": "Build CRM Row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [560, 100]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000017",
+      "name": "Append Lead to Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [780, 100],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1000000-0000-4000-8000-000000000001",
+              "leftValue": "={{ $('Build CRM Row').item.json.score }}",
+              "rightValue": 70,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000018",
+      "name": "Score At Least Threshold",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1020, 100]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "=New hot lead ({{ $('Build CRM Row').item.json.score }}/100)\nPortal: {{ $('Build CRM Row').item.json.portal }}\nName: {{ $('Build CRM Row').item.json.name }}\nPhone: {{ $('Build CRM Row').item.json.phone }}\nEmail: {{ $('Build CRM Row').item.json.email }}\nProperty: {{ $('Build CRM Row').item.json.property_reference }}\nIntent: {{ $('Build CRM Row').item.json.intent }} | Urgency: {{ $('Build CRM Row').item.json.urgency }}\nSummary: {{ $('Build CRM Row').item.json.summary }}",
+        "otherOptions": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000019",
+      "name": "Notify Team in Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [1260, 20],
+      "credentials": {
+        "slackApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Slack account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Portal Lead Email Trigger": {
+      "main": [[{ "node": "Extract Lead Fields", "type": "main", "index": 0 }]]
+    },
+    "Chat Model - Extraction": {
+      "ai_languageModel": [[{ "node": "Extract Lead Fields", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Extract Lead Fields": {
+      "main": [[{ "node": "Qualify Lead", "type": "main", "index": 0 }]]
+    },
+    "Chat Model - Qualification": {
+      "ai_languageModel": [[{ "node": "Qualify Lead", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Qualify Lead": {
+      "main": [[{ "node": "Build CRM Row", "type": "main", "index": 0 }]]
+    },
+    "Build CRM Row": {
+      "main": [[{ "node": "Append Lead to Google Sheet", "type": "main", "index": 0 }]]
+    },
+    "Append Lead to Google Sheet": {
+      "main": [[{ "node": "Score At Least Threshold", "type": "main", "index": 0 }]]
+    },
+    "Score At Least Threshold": {
+      "main": [
+        [{ "node": "Notify Team in Slack", "type": "main", "index": 0 }],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
